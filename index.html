@@ -817,17 +817,30 @@ section.card[data-section="iv"].iv-alerted .iv-alert-banner {
       </div>
       <div class="bd-field">
         <label>身長 (cm)</label>
-        <input type="text" id="bd-height" class="num-input" inputmode="decimal" autocomplete="off" placeholder="—">
+        <input type="text" id="bd-height" class="num-input" inputmode="decimal" autocomplete="off" placeholder="小数点第一位まで">
       </div>
       <div class="bd-field">
         <label>体重 (kg)</label>
-        <input type="text" id="bd-weight" class="num-input" inputmode="decimal" autocomplete="off" placeholder="—">
+        <input type="text" id="bd-weight" class="num-input" inputmode="decimal" autocomplete="off" placeholder="小数点第一位まで">
+      </div>
+      <div class="bd-field">
+        <label>活動係数</label>
+        <input type="text" id="bd-activity-factor" class="num-input" inputmode="decimal" autocomplete="off" placeholder="例: 1.2">
+      </div>
+      <div class="bd-field">
+        <label>ストレス係数</label>
+        <input type="text" id="bd-stress-factor" class="num-input" inputmode="decimal" autocomplete="off" placeholder="例: 1.0">
       </div>
     </div>
     <div class="body-result">
       <div class="br-row" id="br-bee">
         <span class="br-label">BEE（基礎代謝量）</span>
         <span class="br-value" id="bd-bee">—</span>
+        <span class="br-unit">kcal/日</span>
+      </div>
+      <div class="br-row" id="br-tee">
+        <span class="br-label">TEE（総消費エネルギー）</span>
+        <span class="br-value" id="bd-tee">—</span>
         <span class="br-unit">kcal/日</span>
       </div>
       <div class="br-row" id="br-gir">
@@ -1014,7 +1027,7 @@ const state = {
   masters: { iv: [], meal: [], enteral: [], ons: [] },
   rows: { iv: [], meal: [], enteral: [], ons: [] },
   recentIds: { iv: [], meal: [], enteral: [], ons: [] },
-  body: { gender: null, age: null, height: null, weight: null },
+  body: { gender: null, age: null, height: null, weight: null, activityFactor: null, stressFactor: null },
   activeMasterType: 'iv',
   editingMasterId: null
 };
@@ -1267,6 +1280,15 @@ function calcBEE() {
     return 655.0955 + 9.5634 * w + 1.8496 * h - 4.6756 * a;
   }
   return null;
+}
+
+function calcTEE(bee) {
+  const af = safeNumber(state.body.activityFactor);
+  const sf = safeNumber(state.body.stressFactor);
+  if (typeof bee !== 'number' || !isFiniteNumber(bee)) return null;
+  if (af === null || sf === null) return null;
+  if (af <= 0 || sf <= 0) return null;
+  return bee * af * sf;
 }
 
 function calcGIR(ivCarbG) {
@@ -1830,8 +1852,11 @@ function refreshAll() {
 
   // body data result
   const bee = calcBEE();
+  const tee = calcTEE(bee);
   const beeEl = $('#bd-bee');
   if (beeEl) beeEl.textContent = (bee === null) ? '—' : formatInt(bee);
+  const teeEl = $('#bd-tee');
+  if (teeEl) teeEl.textContent = (tee === null) ? '—' : formatInt(tee);
   const girEl = $('#bd-gir');
   const girRow = $('#br-gir');
   if (girEl) girEl.textContent = (gir === null) ? '—' : (Math.round(gir * 100) / 100).toFixed(2);
@@ -2268,31 +2293,70 @@ async function init() {
   });
 
   // Body data inputs
-  function bdNum(id, key) {
+  function formatToOneDecimalIfValid(el) {
+    const v = safeNumber(el.value);
+    if (v === null || v < 0) return;
+    el.value = v.toFixed(1);
+  }
+  function moveBodyFocus(currentId) {
+    const order = ['bd-age', 'bd-height', 'bd-weight', 'bd-activity-factor', 'bd-stress-factor'];
+    const idx = order.indexOf(currentId);
+    if (idx < 0 || idx >= order.length - 1) return;
+    const next = $('#' + order[idx + 1]);
+    if (next) next.focus();
+  }
+  function shouldAutoAdvanceByFormat(id, value) {
+    const s = String(value || '').trim();
+    if (!s) return false;
+    const rules = {
+      'bd-age': /^\d{2}$/,
+      'bd-height': /^\d{3}\.\d$/,
+      'bd-weight': /^\d{2}\.\d$/,
+      'bd-activity-factor': /^\d\.\d$/,
+      'bd-stress-factor': /^\d\.\d$/
+    };
+    const rule = rules[id];
+    return !!(rule && rule.test(s));
+  }
+  function bdNum(id, key, opt = {}) {
     const el = $('#' + id);
     if (!el) return;
     attachFullWidthNormalizer(el);
     el.addEventListener('input', () => {
       state.body[key] = (el.value === '') ? null : el.value;
+      if (opt.autoAdvance && shouldAutoAdvanceByFormat(id, el.value)) moveBodyFocus(id);
       refreshAll();
     });
+    if (opt.oneDecimal) {
+      el.addEventListener('blur', () => {
+        formatToOneDecimalIfValid(el);
+        state.body[key] = (el.value === '') ? null : el.value;
+        refreshAll();
+      });
+    }
   }
-  bdNum('bd-age', 'age');
-  bdNum('bd-height', 'height');
-  bdNum('bd-weight', 'weight');
+  bdNum('bd-age', 'age', { autoAdvance: true });
+  bdNum('bd-height', 'height', { autoAdvance: true, oneDecimal: true });
+  bdNum('bd-weight', 'weight', { autoAdvance: true, oneDecimal: true });
+  bdNum('bd-activity-factor', 'activityFactor', { autoAdvance: true });
+  bdNum('bd-stress-factor', 'stressFactor');
   $$('input[name="bd-gender"]').forEach(rd => {
     rd.addEventListener('change', () => {
       if (rd.checked) {
         state.body.gender = rd.value;
+        const ageEl = $('#bd-age');
+        if (ageEl) ageEl.focus();
         refreshAll();
       }
     });
   });
   $('#bd-clear').addEventListener('click', () => {
-    state.body = { gender: null, age: null, height: null, weight: null };
+    state.body = { gender: null, age: null, height: null, weight: null, activityFactor: null, stressFactor: null };
     $('#bd-age').value = '';
     $('#bd-height').value = '';
     $('#bd-weight').value = '';
+    $('#bd-activity-factor').value = '';
+    $('#bd-stress-factor').value = '';
     $$('input[name="bd-gender"]').forEach(r => r.checked = false);
     refreshAll();
   });
