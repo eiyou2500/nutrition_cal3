@@ -2305,26 +2305,13 @@ async function init() {
     const next = $('#' + order[idx + 1]);
     if (next) next.focus();
   }
-  function shouldAutoAdvanceByFormat(id, value) {
-    const s = String(value || '').trim();
-    if (!s) return false;
-    const rules = {
-      'bd-age': /^\d{2}$/,
-      'bd-height': /^\d{3}\.\d$/,
-      'bd-weight': /^\d{2}\.\d$/,
-      'bd-activity-factor': /^\d\.\d$/,
-      'bd-stress-factor': /^\d\.\d$/
-    };
-    const rule = rules[id];
-    return !!(rule && rule.test(s));
-  }
   function bdNum(id, key, opt = {}) {
     const el = $('#' + id);
     if (!el) return;
     attachFullWidthNormalizer(el);
     el.addEventListener('input', () => {
       state.body[key] = (el.value === '') ? null : el.value;
-      if (opt.autoAdvance && shouldAutoAdvanceByFormat(id, el.value)) moveBodyFocus(id);
+      if (opt.autoAdvance && safeNumber(el.value) !== null) moveBodyFocus(id);
       refreshAll();
     });
     if (opt.oneDecimal) {
